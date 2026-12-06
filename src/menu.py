@@ -1,3 +1,7 @@
+from mysql.connector import Error
+from yaml import YAMLError
+
+from database import ExpenseDatabase
 from expenses import add_expense, filter_expenses, show_expenses, valid_date
 from file_operations import export_csv, load_expenses, save_expenses
 
@@ -7,8 +11,8 @@ def show_menu():
     print("\nExpense Tracker")
     print("1. Add expense")
     print("2. Show all expenses")
-    print("3. Save expenses to JSON")
-    print("4. Open a JSON file")
+    print("3. Save expenses")
+    print("4. Open saved expenses")
     print("5. Export expenses to CSV")
     print("6. Filter expenses")
     print("7. Exit")
@@ -19,6 +23,54 @@ def save_to_file(expenses):
     filename = input("JSON filename: ").strip()
     save_expenses(expenses, filename)
     print(f"Saved {len(expenses)} expense(s) to {filename}.")
+
+
+# Ask whether to save to a JSON file, MySQL, or both.
+def save_list(expenses, database):
+    print("1. JSON file")
+    print("2. MySQL database")
+    print("3. Both")
+    destination = input("Save to: ").strip()
+
+    if destination not in ("1", "2", "3"):
+        raise ValueError("Choose 1, 2, or 3.")
+
+    if destination in ("1", "3"):
+        save_to_file(expenses)
+    if destination in ("2", "3"):
+        answer = input("Replace the saved MySQL list? (y/n): ").strip().lower()
+        if answer != "y":
+            print("MySQL save canceled.")
+            return False
+
+        database.save(expenses)
+        print(f"Saved {len(expenses)} expense(s) to MySQL.")
+
+    return True
+
+
+# Open expenses from a JSON file or MySQL.
+def open_list(expenses, database):
+    print("1. JSON file")
+    print("2. MySQL database")
+    source = input("Open from: ").strip()
+
+    if source not in ("1", "2"):
+        raise ValueError("Choose 1 or 2.")
+
+    answer = input("Replace the current list? (y/n): ").strip().lower()
+    if answer != "y":
+        return expenses
+
+    if source == "1":
+        filename = input("JSON filename: ").strip()
+        loaded = load_expenses(filename)
+        print(f"Opened {len(loaded)} expense(s) from {filename}.")
+    else:
+        loaded = database.load()
+        print(f"Opened {len(loaded)} expense(s) from MySQL.")
+
+    return loaded
 
 
 # Ask for a CSV filename and export all expenses for Excel.
@@ -48,6 +100,7 @@ def show_filtered_expenses(expenses):
 # Keep showing the menu and run the action the user chooses.
 def run_menu():
     expenses = []
+    database = ExpenseDatabase()
     while True:
         show_menu()
         choice = input("Choose an option: ").strip()
@@ -57,24 +110,20 @@ def run_menu():
             elif choice == "2":
                 show_expenses(expenses)
             elif choice == "3":
-                save_to_file(expenses)
+                save_list(expenses, database)
             elif choice == "4":
-                answer = input("Replace the current list? (y/n): ").strip().lower()
-                if answer == "y":
-                    filename = input("JSON filename: ").strip()
-                    expenses = load_expenses(filename)
-                    print(f"Opened {len(expenses)} expense(s) from {filename}.")
+                expenses = open_list(expenses, database)
             elif choice == "5":
                 export_to_file(expenses)
             elif choice == "6":
                 show_filtered_expenses(expenses)
             elif choice == "7":
                 answer = input("Save before exiting? (y/n): ").strip().lower()
-                if answer == "y":
-                    save_to_file(expenses)
+                if answer == "y" and not save_list(expenses, database):
+                    continue
                 print("Goodbye!")
                 break
             else:
                 print("Please choose a number from 1 to 7.")
-        except (OSError, ValueError) as error:
+        except (OSError, ValueError, Error, YAMLError) as error:
             print(f"Could not complete that action: {error}")
