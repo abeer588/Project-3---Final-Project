@@ -1,3 +1,4 @@
+from decimal import Decimal
 from pathlib import Path
 
 import mysql.connector
@@ -62,3 +63,54 @@ class ExpenseDatabase:
         with self.connect(False) as connection:
             with connection.cursor() as cursor:
                 cursor.execute("DROP DATABASE IF EXISTS expense_tracker")
+
+    # Replace the saved expense list in one transaction.
+    def save(self, expenses):
+        with self.connect() as connection:
+            try:
+                with connection.cursor() as cursor:
+                    cursor.execute("DELETE FROM expenses")
+                    cursor.execute("DELETE FROM categories")
+                    category_ids = {}
+
+                    for expense in expenses:
+                        category = expense["category"]
+                        if category not in category_ids:
+                            cursor.execute(
+                                "INSERT INTO categories (name) VALUES (%s)",
+                                (category,),
+                            )
+                            category_ids[category] = cursor.lastrowid
+
+                        cursor.execute(
+                            "INSERT INTO expenses "
+                            "(expense_date, category_id, amount, description) "
+                            "VALUES (%s, %s, %s, %s)",
+                            (expense["date"], category_ids[category],
+                             Decimal(str(expense["amount"])), expense["description"]),
+                        )
+                connection.commit()
+            except mysql.connector.Error:
+                connection.rollback()
+                raise
+
+    # Join the tables and return the same list format used by the JSON file.
+    def load(self):
+        expenses = []
+        with self.connect() as connection:
+            with connection.cursor() as cursor:
+                cursor.execute("""
+                    SELECT expenses.expense_date, categories.name,
+                           expenses.amount, expenses.description
+                    FROM expenses
+                    JOIN categories ON expenses.category_id = categories.id
+                    ORDER BY expenses.id
+                """)
+                for date, category, amount, description in cursor:
+                    expenses.append({
+                        "date": date.isoformat(),
+                        "category": category,
+                        "amount": float(amount),
+                        "description": description,
+                    })
+        return expenses
