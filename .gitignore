@@ -24,3 +24,8 @@ exports/
 .DS_Store
 Thumbs.db
 
+
+# Local database settings and generated files
+config/database.yaml
+Pipfile.lock
+.pytest_cache/

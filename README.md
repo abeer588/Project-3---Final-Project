@@ -1,49 +1,65 @@
-# Expense Tracker | Project 3
+# Abeer’s Expense Tracker | Project 3
 
-A Python console program that saves expenses to a JSON file, a local MySQL database, or both.
+Project 3 extends the numbered menu from Project 2. It keeps the same expense fields, JSON and CSV files, and date and category filters. It adds MySQL save and open options.
 
-## Setup and run
+## Set up and run
 
-1. Install Python 3.10 or later, Pipenv (`python -m pip install --user pipenv`), and MAMP or MAMP PRO. Open a Bash terminal in this project folder. On Windows, use Git Bash.
-2. Start the servers in MAMP. In `database.yaml`, check the MySQL port, username, and password against your MAMP settings. The included settings use loopback, port 8889, and the local development login `root` / `root`. If your setup uses port 3306 or a different login, edit the settings locally. Keep any personal credentials out of the repository.
-3. Install the dependencies in a Pipenv virtual environment and create the database and tables.
+Use a Bash terminal in the project folder. On Windows, use Git Bash.
 
-   ```bash
-   bash build.sh
-   ```
-
-4. Start the tracker.
+1. Start MySQL in MAMP. Make sure the MAMP `mysql` client is available in your terminal.
+2. Create the database and tables. Adjust the port and user to match MAMP. The MySQL client may prompt for its password.
 
    ```bash
-   pipenv run python src/main.py
+   bash database/initialize_database.sh -h 127.0.0.1 -P 8889 -u root -p
    ```
 
-To use JSON and CSV while MySQL is offline, run `pipenv sync` once to install the dependencies, then start the tracker normally.
+3. To add the Project 2 sample expenses, run the SQL below once on empty tables. The sample total is 3300.00.
 
-## Try the features
+   ```bash
+   mysql -h 127.0.0.1 -P 8889 -u root -p < database/insert_test_data.sql
+   ```
 
-1. Choose **4**, then **1**, confirm, and open `expenses_tracker.json`.
-2. Choose **1** to add an expense and **2** to view the list and total.
-3. Choose **3** to save. Choose **1** for JSON, **2** for MySQL, or **3** for both. A MySQL save replaces the database's previous expense list after confirmation. Saving the same list twice keeps one copy of the list. When saving to both, the JSON file is written first and remains saved if the database step fails.
-4. Choose **4**, then **2**, and confirm to reload the saved MySQL list.
-5. Choose **5** to export the current list to CSV. Choose **6** to filter it by category, an inclusive date range, or both. Dates use YYYY-MM-DD. Leave any filter blank to skip it.
-6. Choose **7** to exit. The same three save choices are available before exiting.
+4. Copy the example YAML and fill in your MAMP settings. Install the required packages using Pipenv, then pass the YAML path to the tracker.
 
-## Project structure
+   ```bash
+   cp config/database.example.yaml config/database.yaml
+   bash build.sh --install
+   bash build.sh --runmain -c config/database.yaml
+   ```
 
-| Tier | Files | Purpose |
-| --- | --- | --- |
-| Entry point | `src/main.py` | Defines and calls `main()`, which starts the menu. |
-| Presentation | `src/menu.py` | Displays choices and handles input for menu actions. |
-| Expense logic | `src/expenses.py` | Validates, filters, and displays expenses. |
-| Data access | `src/file_operations.py`, `src/database.py` | Reads and writes files. The `ExpenseDatabase` class reads the YAML connection settings and saves and loads MySQL data. |
+   For JSON and CSV only, use `bash build.sh --runmain`.
 
-In MySQL, `categories.id` is the category primary key and `expenses.category_id` is a foreign key to it. A category can have many expenses. Each expense stores its date, amount, and description. Amounts use DECIMAL with two decimal places. MySQL category names can be up to 150 characters.
+## Use the numbered menu
 
-## Database scripts
+- **1** adds an expense, and **2** displays the list and total.
+- **3** saves to JSON, MySQL, or both. A confirmed MySQL save replaces the saved list.
+- **4** opens JSON or MySQL. To open the original sample, choose JSON and enter `samples/expenses_tracker.json`.
+- **5** exports CSV. The sample CSV is in `samples/tracker.csv`.
+- **6** filters by date range, category, or both. Use YYYY-MM-DD and leave any unused filter blank.
+- **7** exits and offers to save first.
 
-`bash create_database.sh` creates the database and any missing tables. It can be run again without deleting saved expenses. MAMP must be running and the Pipenv dependencies must be installed.
+## Drop the database
 
-`bash drop_database.sh` asks for confirmation before deleting the entire `expense_tracker` database. Run `bash create_database.sh` afterward to start again with empty tables.
+This command deletes the database and its saved expenses immediately. Use it from the project folder with a MySQL client configured to connect to MAMP.
 
+```bash
+bash database/drop_database.sh
+```
 
+The setup and drop scripts use the MySQL client and run independently of Python and Pipenv.
+
+## Local socket server
+
+`src/expense_server.py` sends one JSON list of saved expenses when a client connects to `127.0.0.1`. Start it in a separate terminal with the same YAML settings. Press Ctrl+C to stop it.
+
+```bash
+pipenv run python src/expense_server.py -c config/database.yaml
+```
+
+## Project files
+
+- `src/main.py` reads the configuration path and starts the menu.
+- `src/menu.py` handles menu choices.
+- `src/expenses.py` and `src/file_operations.py` contain the Project 2 expense and file functions.
+- `src/database.py` contains the `ExpenseDatabase` class, connection pool, and prepared cursor for database writes.
+- `database/`, `config/`, and `samples/` hold the scripts, example YAML, and sample files.
