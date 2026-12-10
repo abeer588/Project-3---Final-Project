@@ -30,13 +30,16 @@ def save_list(expenses, database):
     print("1. JSON file")
     print("2. MySQL database")
     print("3. Both")
+    # Read the save choice.
     destination = input("Save to: ").strip()
 
     if destination not in ("1", "2", "3"):
         raise ValueError("Choose 1, 2, or 3.")
 
+    # Write the file first if both were selected.
     if destination in ("1", "3"):
         save_to_file(expenses)
+    # Ask before replacing the saved database list.
     if destination in ("2", "3"):
         answer = input("Replace the saved MySQL list? (y/n): ").strip().lower()
         if answer != "y":
@@ -53,6 +56,7 @@ def save_list(expenses, database):
 def open_list(expenses, database):
     print("1. JSON file")
     print("2. MySQL database")
+    # Read the location of the saved list.
     source = input("Open from: ").strip()
 
     if source not in ("1", "2"):
@@ -62,6 +66,7 @@ def open_list(expenses, database):
     if answer != "y":
         return expenses
 
+    # Keep using the Project 2 JSON loader.
     if source == "1":
         filename = input("JSON filename: ").strip()
         loaded = load_expenses(filename)
@@ -93,16 +98,20 @@ def show_filtered_expenses(expenses):
         print("Start date must be before or equal to end date.")
         return
 
+    # Find and print the matching list.
     matches = filter_expenses(expenses, start, end, category)
     show_expenses(matches)
 
 
 # Keep showing the menu and run the action the user chooses.
-def run_menu():
+def run_menu(config_path):
+    # Start with an empty list and the chosen configuration path.
     expenses = []
-    database = ExpenseDatabase()
+    database = ExpenseDatabase(config_path)
+    # Keep showing the menu until the user exits.
     while True:
         show_menu()
+        # Read the next menu number.
         choice = input("Choose an option: ").strip()
         try:
             if choice == "1":
@@ -111,6 +120,7 @@ def run_menu():
                 show_expenses(expenses)
             elif choice == "3":
                 save_list(expenses, database)
+            # Replace the list only after loading succeeds.
             elif choice == "4":
                 expenses = open_list(expenses, database)
             elif choice == "5":
@@ -125,5 +135,6 @@ def run_menu():
                 break
             else:
                 print("Please choose a number from 1 to 7.")
+        # Show errors and return to the menu.
         except (OSError, ValueError, Error, YAMLError) as error:
             print(f"Could not complete that action: {error}")

@@ -1,80 +1,55 @@
-from decimal import Decimal
-from pathlib import Path
-
+# Import MySQL tools and the YAML reader.
 import mysql.connector
+from mysql.connector.pooling import MySQLConnectionPool
 import yaml
 
 
 # Store and retrieve the expense list using MySQL.
 class ExpenseDatabase:
-    # Read the connection settings and open a MySQL connection.
-    def connect(self, use_database=True):
-        config_path = Path(__file__).resolve().parent.parent / "database.yaml"
-        with open(config_path, encoding="utf-8") as config_file:
-            settings = yaml.safe_load(config_file)
+    def __init__(self, config_path):
+        # Keep the path supplied on the command line.
+        self.config_path = config_path
 
-        if not isinstance(settings, dict):
-            raise ValueError("Enter the MySQL settings in database.yaml.")
-        for key in ("host", "port", "user", "password"):
-            if key not in settings:
-                raise ValueError("Missing setting in database.yaml: " + key)
+        # Wait until the first MySQL action to create the pool.
+        self.pool = None
 
-        database_name = None
-        if use_database:
-            database_name = "expense_tracker"
-        return mysql.connector.connect(
-            host=settings["host"],
-            port=settings["port"],
-            user=settings["user"],
-            password=settings["password"],
-            database=database_name,
-            sql_mode="STRICT_ALL_TABLES,NO_ZERO_DATE,NO_ZERO_IN_DATE",
-            connection_timeout=5,
-        )
+    def connect(self):
+        # Load settings only when a MySQL action needs them.
+        if self.pool is None:
+            if not self.config_path:
+                raise ValueError("Start the program with -c and your YAML file.")
 
-    # Create the database and its two related tables.
-    def create(self):
-        with self.connect(False) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute(
-                    "CREATE DATABASE IF NOT EXISTS expense_tracker "
-                    "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
-                )
-                cursor.execute("USE expense_tracker")
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS categories (
-                        id INT AUTO_INCREMENT PRIMARY KEY,
-                        name VARCHAR(150) COLLATE utf8mb4_bin NOT NULL UNIQUE
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-                """)
-                cursor.execute("""
-                    CREATE TABLE IF NOT EXISTS expenses (
-                        id INT AUTO_INCREMENT PRIMARY KEY,
-                        expense_date DATE NOT NULL,
-                        category_id INT NOT NULL,
-                        amount DECIMAL(14, 2) NOT NULL,
-                        description TEXT NOT NULL,
-                        FOREIGN KEY (category_id) REFERENCES categories(id)
-                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
-                """)
+            # Read the user's connection details.
+            with open(self.config_path, "r", encoding="utf-8") as config_file:
+                settings = yaml.safe_load(config_file)
 
-    # Remove the database and its saved expenses.
-    def drop(self):
-        with self.connect(False) as connection:
-            with connection.cursor() as cursor:
-                cursor.execute("DROP DATABASE IF EXISTS expense_tracker")
+            # Check the YAML before trying to connect.
+            if not isinstance(settings, dict):
+                raise ValueError("Enter MySQL settings in the YAML file.")
+            for key in ("host", "port", "user", "password", "database"):
+                if key not in settings:
+                    raise ValueError("Missing MySQL setting: " + key)
+
+            # A single reusable connection is enough for this program.
+            self.pool = MySQLConnectionPool(pool_name="tracker", pool_size=1, **settings)
+
+        # Borrow a connection. The with block returns it to the pool.
+        return self.pool.get_connection()
 
     # Replace the saved expense list in one transaction.
     def save(self, expenses):
         with self.connect() as connection:
             try:
-                with connection.cursor() as cursor:
+                with connection.cursor(prepared=True) as cursor:
+                    # Remove old expenses before removing their categories.
                     cursor.execute("DELETE FROM expenses")
                     cursor.execute("DELETE FROM categories")
+                    # Remember each category ID while saving this list.
                     category_ids = {}
 
                     for expense in expenses:
                         category = expense["category"]
+                        # Add the category once and reuse its ID.
                         if category not in category_ids:
                             cursor.execute(
                                 "INSERT INTO categories (name) VALUES (%s)",
@@ -82,20 +57,24 @@ class ExpenseDatabase:
                             )
                             category_ids[category] = cursor.lastrowid
 
+                        # Write the current expense with its category ID.
                         cursor.execute(
                             "INSERT INTO expenses "
                             "(expense_date, category_id, amount, description) "
                             "VALUES (%s, %s, %s, %s)",
                             (expense["date"], category_ids[category],
-                             Decimal(str(expense["amount"])), expense["description"]),
+                             f"{expense['amount']:.2f}", expense["description"]),
                         )
+                # Keep the new list only after every insert succeeds.
                 connection.commit()
             except mysql.connector.Error:
+                # Restore the old list if a database command fails.
                 connection.rollback()
                 raise
 
     # Join the tables and return the same list format used by the JSON file.
     def load(self):
+        # Build a list in the same format used by Project 2.
         expenses = []
         with self.connect() as connection:
             with connection.cursor() as cursor:
@@ -106,7 +85,8 @@ class ExpenseDatabase:
                     JOIN categories ON expenses.category_id = categories.id
                     ORDER BY expenses.id
                 """)
-                for date, category, amount, description in cursor:
+                # Convert each MySQL row to an expense dictionary.
+                for date, category, amount, description in cursor.fetchall():
                     expenses.append({
                         "date": date.isoformat(),
                         "category": category,
